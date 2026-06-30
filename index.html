@@ -172,10 +172,30 @@
       form.appendChild(block);
     }
 
+    // Belgilanmagan savollar ro'yxati (mcq + yozma). a)/b) qismli savol —
+    // barcha qismlar to'ldirilmaguncha "belgilanmagan" hisoblanadi.
+    function getUnanswered() {
+      const missing = [];
+      for (const group of byQ) {
+        if (group.kind === "mcq") {
+          if (!mcqState[group.q]) missing.push(group.q);
+        } else {
+          const v = textState[group.q];
+          const parts = group.parts.filter(p => p.part).map(p => p.part);
+          let answered;
+          if (parts.length === 0) answered = !!(typeof v === "string" && v);
+          else answered = !!(v && parts.every(p => v[p]));
+          if (!answered) missing.push(group.q);
+        }
+      }
+      return missing;
+    }
+
     function updateProgress() {
-      const answered = Object.keys(mcqState).length;
+      const total = byQ.length;
+      const answered = total - getUnanswered().length;
       document.getElementById("progress").textContent =
-        `Belgilangan test javoblari: ${answered}/${mcqTotal}`;
+        `Belgilangan: ${answered}/${total} savol`;
     }
     updateProgress();
 
@@ -192,9 +212,11 @@
         }
       }
 
-      const unanswered = mcqTotal - Object.keys(mcqState).length;
-      if (unanswered > 0) {
-        const msg = `Test qismida ${unanswered} ta savol belgilanmagan. Baribir yuboramizmi?`;
+      const missing = getUnanswered();
+      if (missing.length > 0) {
+        const list = missing.map(q => `${q}`).join(", ");
+        const msg = `⚠️ Belgilanmagan savollar (${missing.length} ta): ` +
+                    `${list}.\nIltimos, ularni belgilang. Baribir yuborilsinmi?`;
         const send = () => doSend(answers);
         if (tg && tg.showConfirm) tg.showConfirm(msg, ok => { if (ok) send(); });
         else if (confirm(msg)) send();
