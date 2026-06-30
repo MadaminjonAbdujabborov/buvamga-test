@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Test javoblari</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0d1726;
+      --card: #16233a;
+      --opt: #1e2d44;
+      --opt-text: #e6edf6;
+      --green1: #34d058;
+      --green2: #25b14a;
+      --muted: #8aa0bd;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--opt-text);
+      font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .wrap { padding: 16px 16px 110px; max-width: 560px; margin: 0 auto; }
+    .head {
+      font-size: 15px; color: var(--muted);
+      text-align: center; margin: 4px 0 18px;
+    }
+    .head b { color: var(--opt-text); }
+    .q { margin-bottom: 26px; }
+    .q-title { font-size: 19px; font-weight: 700; margin: 0 0 12px 2px; }
+    .opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .opts.six { grid-template-columns: repeat(4, 1fr); }
+    .opt {
+      height: 62px; border: none; border-radius: 16px;
+      background: var(--opt); color: var(--opt-text);
+      font-size: 20px; font-weight: 700; cursor: pointer;
+      transition: transform .05s ease, background .12s ease;
+    }
+    .opt:active { transform: scale(.95); }
+    .opt.sel {
+      background: linear-gradient(180deg, var(--green1), var(--green2));
+      color: #fff;
+      box-shadow: 0 6px 16px rgba(37,177,74,.35);
+    }
+    textarea {
+      width: 100%; min-height: 56px; resize: vertical;
+      background: var(--opt); border: 1px solid #28384f; border-radius: 14px;
+      color: var(--opt-text); font-size: 16px; padding: 12px 14px; outline: none;
+    }
+    textarea:focus { border-color: var(--green1); }
+    .sub { display: block; font-size: 14px; color: var(--muted); margin: 10px 2px 6px; }
+    .bar {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, rgba(13,23,38,0), var(--bg) 28%);
+    }
+    .submit {
+      width: 100%; height: 60px; border: none; border-radius: 18px;
+      font-size: 19px; font-weight: 700; color: #fff; cursor: pointer;
+      background: linear-gradient(90deg, #2f6fed, #2fa7e0 45%, #3ddc84);
+      box-shadow: 0 8px 22px rgba(47,111,237,.35);
+    }
+    .submit:active { transform: scale(.99); }
+    .progress { text-align: center; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head" id="head">Javoblarni belgilang</div>
+    <div id="form"></div>
+  </div>
+  <div class="bar">
+    <div class="progress" id="progress"></div>
+    <button class="submit" id="submit">✅ Javoblarni yuborish</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram ? window.Telegram.WebApp : null;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const params = new URLSearchParams(location.search);
+    const variantNo = parseInt(params.get("v") || "0", 10) || null;
+    document.getElementById("head").innerHTML =
+      variantNo ? `<b>${variantNo}-variant</b> · javoblarni belgilang` : "Javoblarni belgilang";
+
+    // build_steps() ning JS nusxasi — bot bilan bir xil tuzilishda bo'lishi shart.
+    function buildSteps() {
+      const steps = [];
+      for (let n = 1; n <= 32; n++) steps.push({ q: n, kind: "mcq", opts: 4 });
+      for (let n = 33; n <= 35; n++) steps.push({ q: n, kind: "mcq", opts: 6 });
+      steps.push({ q: 36, kind: "text", part: null });
+      steps.push({ q: 37, kind: "text", part: "A" });
+      steps.push({ q: 37, kind: "text", part: "B" });
+      steps.push({ q: 38, kind: "text", part: null });
+      steps.push({ q: 39, kind: "text", part: null });
+      for (let n = 40; n <= 44; n++) {
+        steps.push({ q: n, kind: "text", part: "A" });
+        steps.push({ q: n, kind: "text", part: "B" });
+      }
+      return steps;
+    }
+
+    const LETTERS = "ABCDEF";
+    const mcqState = {};   // {q: "A"}
+    const textState = {};  // {q: "..."}  yoki  {q: {A:"...", B:"..."}}
+    const form = document.getElementById("form");
+
+    // Savol raqami bo'yicha qadamlarni guruhlash (matnli savol bir nechta qismdan iborat)
+    const steps = buildSteps();
+    const byQ = [];
+    for (const s of steps) {
+      const last = byQ[byQ.length - 1];
+      if (last && last.q === s.q) last.parts.push(s);
+      else byQ.push({ q: s.q, kind: s.kind, parts: [s] });
+    }
+
+    let mcqTotal = 0;
+    for (const group of byQ) {
+      const block = document.createElement("div");
+      block.className = "q";
+      const title = document.createElement("div");
+      title.className = "q-title";
+      title.textContent = `${group.q}-savol`;
+      block.appendChild(title);
+
+      if (group.kind === "mcq") {
+        mcqTotal++;
+        const opts = group.parts[0].opts;
+        const row = document.createElement("div");
+        row.className = "opts" + (opts > 4 ? " six" : "");
+        for (let i = 0; i < opts; i++) {
+          const letter = LETTERS[i];
+          const btn = document.createElement("button");
+          btn.className = "opt";
+          btn.textContent = letter;
+          btn.onclick = () => {
+            mcqState[group.q] = letter;
+            [...row.children].forEach(c => c.classList.remove("sel"));
+            btn.classList.add("sel");
+            updateProgress();
+          };
+          row.appendChild(btn);
+        }
+        block.appendChild(row);
+      } else {
+        for (const part of group.parts) {
+          if (part.part) {
+            const lab = document.createElement("span");
+            lab.className = "sub";
+            lab.textContent = `${part.part})`;
+            block.appendChild(lab);
+          }
+          const ta = document.createElement("textarea");
+          ta.maxLength = 300;
+          ta.placeholder = "Javobingizni yozing...";
+          ta.oninput = () => {
+            const v = ta.value.trim();
+            if (part.part) {
+              const obj = textState[group.q] || {};
+              obj[part.part] = v;
+              textState[group.q] = obj;
+            } else {
+              textState[group.q] = v;
+            }
+            updateProgress();
+          };
+          block.appendChild(ta);
+        }
+      }
+      form.appendChild(block);
+    }
+
+    function updateProgress() {
+      const answered = Object.keys(mcqState).length;
+      document.getElementById("progress").textContent =
+        `Belgilangan test javoblari: ${answered}/${mcqTotal}`;
+    }
+    updateProgress();
+
+    document.getElementById("submit").onclick = () => {
+      const answers = {};
+      for (const k in mcqState) answers[k] = mcqState[k];
+      for (const k in textState) {
+        const v = textState[k];
+        if (typeof v === "string") { if (v) answers[k] = v; }
+        else {
+          const obj = {};
+          for (const p in v) if (v[p]) obj[p] = v[p];
+          if (Object.keys(obj).length) answers[k] = obj;
+        }
+      }
+
+      const unanswered = mcqTotal - Object.keys(mcqState).length;
+      if (unanswered > 0) {
+        const msg = `Test qismida ${unanswered} ta savol belgilanmagan. Baribir yuboramizmi?`;
+        const send = () => doSend(answers);
+        if (tg && tg.showConfirm) tg.showConfirm(msg, ok => { if (ok) send(); });
+        else if (confirm(msg)) send();
+        return;
+      }
+      doSend(answers);
+    };
+
+    function doSend(answers) {
+      const payload = JSON.stringify({ source: "variant_test", variant_no: variantNo, answers });
+      if (tg) {
+        if (payload.length > 4096) {
+          tg.showAlert("Javoblar juda uzun. Ochiq savol javoblarini qisqartiring.");
+          return;
+        }
+        tg.sendData(payload);
+        tg.close();
+      } else {
+        alert("Bu sahifa Telegram ichida ochilishi kerak.");
+      }
+    }
+  </script>
+</body>
+</html>
